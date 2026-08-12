@@ -33,7 +33,7 @@
     <section class="stage-panel">
 
       <div class="dropzone" id="dropzone">
-        <input type="file" id="fileInput" accept="image/*" hidden />
+        <input type="file" id="fileInput" accept="image/*,video/mp4,video/quicktime,video/webm" hidden />
         <div class="dropzone-inner">
           <div class="dropzone-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -42,14 +42,15 @@
               <path d="M3 17l5-5 4 4 3-3 6 6"/>
             </svg>
           </div>
-          <p class="dropzone-title">Drop an image here</p>
-          <p class="dropzone-sub">or <button type="button" class="link-btn" id="browseBtn">browse files</button> · JPG / PNG up to 10 MB</p>
+          <p class="dropzone-title">Drop an image or video here</p>
+          <p class="dropzone-sub">or <button type="button" class="link-btn" id="browseBtn">browse files</button> · JPG / PNG up to 10 MB · MP4 up to 50 MB</p>
         </div>
       </div>
 
       <div class="stage" id="stage" hidden>
         <div class="canvas-wrap">
           <canvas id="canvas"></canvas>
+          <video id="videoEl" controls playsinline hidden></video>
           <div class="scanline" id="scanline" hidden></div>
         </div>
         <div class="stage-toolbar">

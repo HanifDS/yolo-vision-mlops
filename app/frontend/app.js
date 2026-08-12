@@ -19,6 +19,7 @@ const dropzone = $("dropzone");
 const fileInput = $("fileInput");
 const stage = $("stage");
 const canvas = $("canvas");
+const videoEl = $("videoEl");
 const ctx = canvas.getContext("2d");
 const scanline = $("scanline");
 const confSlider = $("confSlider");
@@ -34,6 +35,7 @@ const apiStatus = $("apiStatus");
 // ── State ──────────────────────────────────────────────────────────────
 let currentImage = null; // HTMLImageElement at natural resolution
 let currentFile = null;
+let isVideo = false;
 let detections = [];
 let activeIndex = -1;
 
@@ -71,13 +73,37 @@ setInterval(checkHealth, 30_000);
 
 // ── File handling ──────────────────────────────────────────────────────
 function acceptFile(file) {
-  if (!file || !file.type.startsWith("image/")) {
-    return toast("That doesn't look like an image file.");
+  if (!file) return;
+
+  if (file.type.startsWith("video/")) {
+    if (file.size > 50 * 1024 * 1024) {
+      return toast("Video is over 50 MB — try a shorter clip.");
+    }
+    currentFile = file;
+    isVideo = true;
+    detections = [];
+    activeIndex = -1;
+    canvas.hidden = true;
+    videoEl.hidden = false;
+    videoEl.src = URL.createObjectURL(file);
+    dropzone.hidden = true;
+    stage.hidden = false;
+    detectBtn.querySelector(".btn-label").textContent = "Detect in video";
+    renderResults(null);
+    return;
+  }
+
+  if (!file.type.startsWith("image/")) {
+    return toast("That doesn't look like an image or video file.");
   }
   if (file.size > 10 * 1024 * 1024) {
     return toast("Image is over 10 MB — try a smaller one.");
   }
   currentFile = file;
+  isVideo = false;
+  canvas.hidden = false;
+  videoEl.hidden = true;
+  detectBtn.querySelector(".btn-label").textContent = "Detect objects";
   const img = new Image();
   img.onload = () => {
     currentImage = img;
@@ -166,33 +192,106 @@ function draw() {
 async function detect() {
   if (!currentFile) return;
   detectBtn.disabled = true;
-  detectBtn.querySelector(".btn-label").textContent = "Detecting…";
+  detectBtn.querySelector(".btn-label").textContent =
+    isVideo ? "Processing video…" : "Detecting…";
   scanline.hidden = false;
 
-  const form = new FormData();
-  form.append("image", currentFile);
-  form.append("confidence", confSlider.value);
-
   try {
-    const r = await fetch(`${API_BASE}/predict`, { method: "POST", body: form });
-    if (!r.ok) {
-      const err = await r.json().catch(() => ({}));
-      throw new Error(err.error || `API returned ${r.status}`);
+    if (isVideo) {
+      await detectVideo();
+    } else {
+      await detectImage();
     }
-    const data = await r.json();
-    detections = data.detections;
-    activeIndex = -1;
-    draw();
-    renderResults(data);
   } catch (err) {
     toast(err.message || "Detection failed — is the API running?");
   } finally {
     detectBtn.disabled = false;
-    detectBtn.querySelector(".btn-label").textContent = "Detect objects";
+    detectBtn.querySelector(".btn-label").textContent =
+      isVideo ? "Detect in video" : "Detect objects";
     scanline.hidden = true;
   }
 }
+
+async function detectImage() {
+  const form = new FormData();
+  form.append("image", currentFile);
+  form.append("confidence", confSlider.value);
+
+  const r = await fetch(`${API_BASE}/predict`, { method: "POST", body: form });
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}));
+    throw new Error(err.error || `API returned ${r.status}`);
+  }
+  const data = await r.json();
+  detections = data.detections;
+  activeIndex = -1;
+  draw();
+  renderResults(data);
+}
+
+async function detectVideo() {
+  const form = new FormData();
+  form.append("video", currentFile);
+  form.append("confidence", confSlider.value);
+
+  const r = await fetch(`${API_BASE}/predict-video`, { method: "POST", body: form });
+  if (!r.ok) {
+    const err = await r.json().catch(() => ({}));
+    throw new Error(err.error || `API returned ${r.status}`);
+  }
+
+  // Annotated MP4 comes back as the body; stats ride in the headers
+  const blob = await r.blob();
+  videoEl.src = URL.createObjectURL(blob);
+  videoEl.play().catch(() => {});
+
+  const classes = JSON.parse(r.headers.get("X-Classes") || "{}");
+  renderVideoResults({
+    detections: Number(r.headers.get("X-Detections") || 0),
+    framesProcessed: Number(r.headers.get("X-Frames-Processed") || 0),
+    totalFrames: Number(r.headers.get("X-Total-Frames") || 0),
+    processingMs: Number(r.headers.get("X-Processing-Ms") || 0),
+    modelVersion: r.headers.get("X-Model-Version") || "?",
+    classes,
+  });
+}
 detectBtn.addEventListener("click", detect);
+
+// ── Video results panel ────────────────────────────────────────────────
+function renderVideoResults(v) {
+  detectionList.innerHTML = "";
+  classSummary.innerHTML = "";
+
+  $("statCount").textContent = v.detections;
+  $("statLatency").textContent = `${(v.processingMs / 1000).toFixed(1)} s`;
+  $("statModel").textContent = v.modelVersion;
+
+  const classNames = Object.keys(v.classes);
+  emptyState.hidden = classNames.length > 0;
+  if (!classNames.length) {
+    emptyState.innerHTML =
+      "<p>No objects found in this video at this threshold.</p>" +
+      '<p class="hint">Try lowering the confidence slider and detecting again.</p>';
+    return;
+  }
+
+  // Per-class chips: peak simultaneous count per class
+  Object.entries(v.classes)
+    .sort((a, b) => b[1] - a[1])
+    .forEach(([cls, n]) => {
+      const chip = document.createElement("span");
+      chip.className = "class-chip";
+      chip.innerHTML = `<span class="swatch" style="background:${classColor(cls)}"></span>
+        ${cls} <span class="count">×${n}</span>`;
+      classSummary.appendChild(chip);
+    });
+
+  const note = document.createElement("li");
+  note.className = "detection-item";
+  note.innerHTML = `<span class="cls">YOLO ran on ${v.framesProcessed} of
+    ${v.totalFrames} frames — boxes carry between samples.</span>`;
+  detectionList.appendChild(note);
+}
 
 // ── Results panel ──────────────────────────────────────────────────────
 function renderResults(data) {
@@ -265,7 +364,13 @@ labelToggle.addEventListener("change", draw);
 resetBtn.addEventListener("click", () => {
   currentImage = null;
   currentFile = null;
+  isVideo = false;
   detections = [];
+  videoEl.pause();
+  videoEl.removeAttribute("src");
+  videoEl.hidden = true;
+  canvas.hidden = false;
+  detectBtn.querySelector(".btn-label").textContent = "Detect objects";
   stage.hidden = true;
   dropzone.hidden = false;
   fileInput.value = "";

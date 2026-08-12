@@ -139,7 +139,14 @@ data "aws_iam_policy_document" "github_assume" {
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:*"]
+      # GitHub sends the sub claim in two possible formats:
+      #   classic:  repo:owner/repo:ref
+      #   with IDs: repo:owner@ID/repo@ID:ref
+      # Accept both so renames/format changes don't break deploys.
+      values = [
+        "repo:${var.github_repo}:*",
+        "repo:${split("/", var.github_repo)[0]}@*/${split("/", var.github_repo)[1]}@*:*",
+      ]
     }
   }
 }

@@ -53,8 +53,8 @@ resource "aws_ecs_task_definition" "backend" {
   family                   = "${var.name}-backend"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = 1024
-  memory                   = 4096 # YOLO + torch needs headroom
+  cpu                      = 2048
+  memory                   = 8192 # YOLO + torch + video frames need headroom
   execution_role_arn       = var.execution_role_arn
   task_role_arn            = var.backend_task_role_arn
 
@@ -70,6 +70,9 @@ resource "aws_ecs_task_definition" "backend" {
       { name = "MODEL_S3_URI", value = var.model_s3_uri },
       { name = "MODEL_VERSION", value = "v1" },
       { name = "DEFAULT_CONFIDENCE", value = "0.5" },
+      { name = "MAX_VIDEO_MB", value = "50" },
+      { name = "MAX_VIDEO_SECONDS", value = "15" }, # must finish inside CloudFront's 60s window
+      { name = "SAMPLE_FPS", value = "5" },
       { name = "AWS_DEFAULT_REGION", value = var.region },
     ]
 

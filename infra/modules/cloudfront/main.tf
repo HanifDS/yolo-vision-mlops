@@ -43,7 +43,9 @@ resource "aws_cloudfront_distribution" "this" {
       https_port             = 443
       origin_protocol_policy = "http-only" # TLS terminates at CloudFront
       origin_ssl_protocols   = ["TLSv1.2"]
-      origin_read_timeout    = 60 # first /predict can be slow (model load)
+      # 60s is the CloudFront max without a quota increase. Video jobs must
+      # finish inside this window — keep clips short (~15s) or raise the quota.
+      origin_read_timeout = 60
     }
   }
 
@@ -57,7 +59,7 @@ resource "aws_cloudfront_distribution" "this" {
   }
 
   ordered_cache_behavior {
-    path_pattern             = "/predict"
+    path_pattern             = "/predict*" # matches /predict and /predict-video
     target_origin_id         = local.alb_origin_id
     viewer_protocol_policy   = "https-only"
     allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]

@@ -53,7 +53,7 @@ resource "aws_lb" "this" {
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]
   subnets            = var.public_subnet_ids
-  idle_timeout       = 120
+  idle_timeout       = 300 # video processing holds the connection open
 }
 
 # ---------------------------------------------------------------------------
