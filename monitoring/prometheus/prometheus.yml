@@ -1,0 +1,13 @@
+# AWS config — finds backend tasks via Cloud Map DNS (backend.mlops.local
+# returns one A record per running task). If you rename the Terraform
+# project_name, update the DNS name here too.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: yolo-backend
+    dns_sd_configs:
+      - names: ["backend.mlops.local"]
+        type: A
+        port: 5000

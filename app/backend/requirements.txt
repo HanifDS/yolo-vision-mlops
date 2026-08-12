@@ -1,0 +1,11 @@
+flask==3.0.3
+flask-cors==5.0.0
+gunicorn==23.0.0
+ultralytics==8.3.49
+pillow==10.4.0
+boto3==1.35.76
+prometheus-client==0.21.1
+# CPU-only torch keeps the image several GB smaller than the CUDA default.
+# Installed via --extra-index-url in the Dockerfile.
+torch==2.5.1
+torchvision==0.20.1

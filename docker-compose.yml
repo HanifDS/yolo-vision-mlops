@@ -1,0 +1,74 @@
+# Full local stack — mirrors what runs in AWS.
+#   frontend   http://localhost:8080
+#   backend    http://localhost:5000
+#   mlflow     http://localhost:5001
+#   prometheus http://localhost:9090
+#   grafana    http://localhost:3000  (admin/admin)
+services:
+  backend:
+    build: ./app/backend
+    ports:
+      - "5000:5000"
+    environment:
+      MODEL_NAME: yolov8n.pt
+      MODEL_VERSION: local
+
+  frontend:
+    build: ./app/frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: mlflow
+      POSTGRES_PASSWORD: mlflow
+      POSTGRES_DB: mlflow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mlflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mlflow:
+    build: ./mlflow
+    ports:
+      - "5001:5000"
+    environment:
+      MLFLOW_DB_HOST: postgres
+      MLFLOW_DB_PORT: "5432"
+      MLFLOW_DB_NAME: mlflow
+      MLFLOW_DB_USER: mlflow
+      MLFLOW_DB_PASSWORD: mlflow
+      MLFLOW_ARTIFACT_ROOT: /mlflow/artifacts
+    volumes:
+      - mlflow-artifacts:/mlflow/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.local.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - backend
+
+  grafana:
+    build: ./monitoring/grafana
+    ports:
+      - "3000:3000"
+    environment:
+      PROMETHEUS_URL: http://prometheus:9090
+    depends_on:
+      - prometheus
+
+volumes:
+  pgdata:
+  mlflow-artifacts:

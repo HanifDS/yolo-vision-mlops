@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars and fill in. terraform.tfvars is gitignored.
+
+aws_region  = "eu-west-2"
+github_repo = "YOUR_GITHUB_USERNAME/mlops-project"
+
+# Your public IP — MLflow and Grafana are locked to this address.
+# The Makefile auto-detects it, so you only need this if you run
+# terraform directly instead of via make.
+# allowed_ip_cidr = "81.2.3.4/32"

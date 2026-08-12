@@ -1,0 +1,80 @@
+# Build all four images, push to ECR, redeploy ECS, publish the frontend.
+# Auth is OIDC — no AWS keys stored in GitHub.
+#
+# Required repo Variables (Settings -> Secrets and variables -> Actions -> Variables):
+#   AWS_REGION       e.g. eu-west-2
+#   AWS_ROLE_ARN     from `make outputs` (github_actions_role_arn)
+#   FRONTEND_BUCKET  from `make outputs` (frontend_bucket_name)
+#   CLOUDFRONT_ID    from `make outputs` (cloudfront_distribution_id)
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  PROJECT: mlops
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Log in to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          for pair in backend:app/backend mlflow:mlflow prometheus:monitoring/prometheus grafana:monitoring/grafana; do
+            name="${pair%%:*}"
+            ctx="${pair#*:}"
+            repo="$REGISTRY/$PROJECT-$name"
+            echo "── building $repo from $ctx"
+            docker build -t "$repo:latest" -t "$repo:${GITHUB_SHA::7}" "$ctx"
+            docker push --all-tags "$repo"
+          done
+
+      - name: Redeploy ECS services (skipped until infra exists)
+        run: |
+          set -euo pipefail
+          for svc in backend mlflow prometheus grafana; do
+            status=$(aws ecs describe-services \
+              --cluster "$PROJECT-cluster" \
+              --services "$PROJECT-$svc" \
+              --query 'services[0].status' --output text 2>/dev/null || echo MISSING)
+            if [ "$status" = "ACTIVE" ]; then
+              aws ecs update-service --cluster "$PROJECT-cluster" \
+                --service "$PROJECT-$svc" --force-new-deployment >/dev/null
+              echo "redeployed $svc"
+            else
+              echo "skipping $svc (not created yet — run terraform apply first)"
+            fi
+          done
+
+      - name: Publish frontend to S3
+        if: vars.FRONTEND_BUCKET != ''
+        run: |
+          aws s3 sync app/frontend "s3://${{ vars.FRONTEND_BUCKET }}" --delete --exclude Dockerfile
+          if [ -n "${{ vars.CLOUDFRONT_ID }}" ]; then
+            aws cloudfront create-invalidation \
+              --distribution-id "${{ vars.CLOUDFRONT_ID }}" --paths "/*" >/dev/null
+            echo "cache invalidated"
+          fi
