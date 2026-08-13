@@ -28,12 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Debug OIDC claims
-        run: |
-          TOKEN=$(curl -s -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r '.value')
-          echo "$TOKEN" | cut -d. -f2 | base64 -d 2>/dev/null | jq '{sub, aud, repository}'
-
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -43,6 +37,11 @@ jobs:
       - name: Log in to ECR
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Install Trivy
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+            | sudo sh -s -- -b /usr/local/bin
 
       - name: Build and push images
         env:
@@ -55,6 +54,9 @@ jobs:
             repo="$REGISTRY/$PROJECT-$name"
             echo "── building $repo from $ctx"
             docker build -t "$repo:latest" -t "$repo:${GITHUB_SHA::7}" "$ctx"
+            echo "── scanning $repo"
+            trivy image --severity CRITICAL,HIGH --ignore-unfixed \
+              --exit-code 1 "$repo:latest"
             docker push --all-tags "$repo"
           done
 
