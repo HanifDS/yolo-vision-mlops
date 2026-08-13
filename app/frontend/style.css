@@ -141,6 +141,8 @@ body {
 }
 #canvas { width: 100%; height: auto; display: block; }
 #videoEl { width: 100%; height: auto; display: block; }
+/* our display:block above would otherwise defeat the hidden attribute */
+#canvas[hidden], #videoEl[hidden] { display: none; }
 
 .scanline {
   position: absolute; left: 0; right: 0; top: 0; height: 3px;
